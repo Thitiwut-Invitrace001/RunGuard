@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuModel.onTimer = { [weak self] minutes in self?.startTimer(minutes: minutes) }
         menuModel.onCancelTimer = { [weak self] in self?.cancelTimer() }
         menuModel.onActivity = { [weak self] in self?.showActivity() }
+        menuModel.onCheckUpdate = { [weak self] in self?.checkForUpdates() }
         menuModel.onQuit = { [weak self] in self?.quit() }
         pollTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
@@ -255,6 +256,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
+    private func checkForUpdates() {
+        Task { @MainActor in
+            let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+            var request = URLRequest(url: URL(string: "https://api.github.com/repos/Thitiwut-Invitrace001/RunGuard/releases/latest")!)
+            request.timeoutInterval = 10
+            let alert = NSAlert()
+            alert.addButton(withTitle: "OK")
+            guard let (data, _) = try? await URLSession.shared.data(for: request),
+                  let tag = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["tag_name"] as? String
+            else {
+                alert.messageText = "Could not check for updates"
+                alert.informativeText = "Check your internet connection and try again."
+                alert.runModal()
+                return
+            }
+            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            guard latest.compare(current, options: .numeric) == .orderedDescending else {
+                alert.messageText = "RunGuard is up to date"
+                alert.informativeText = "Version \(current)"
+                alert.runModal()
+                return
+            }
+            alert.messageText = "RunGuard \(latest) is available"
+            alert.informativeText = "You have \(current). RunGuard will quit, update and relaunch. macOS asks for your password once."
+            alert.addButton(withTitle: "Cancel")
+            alert.buttons[0].title = "Update"
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            installUpdate()
+        }
+    }
+
+    private func installUpdate() {
+        addLog("Updating RunGuard")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/bash")
+        process.arguments = ["-c", "curl -fsSL https://raw.githubusercontent.com/Thitiwut-Invitrace001/RunGuard/main/install.sh | bash"]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try? process.run()
+    }
+
     @objc private func quit() { NSApp.terminate(nil) }
 
     private func addLog(_ message: String) {
@@ -296,6 +339,7 @@ private final class RunGuardMenuModel: ObservableObject {
     var onTimer: ((Int) -> Void)?
     var onCancelTimer: (() -> Void)?
     var onActivity: (() -> Void)?
+    var onCheckUpdate: (() -> Void)?
     var onQuit: (() -> Void)?
 }
 
@@ -354,6 +398,8 @@ private struct RunGuardPopover: View {
 
             HStack {
                 Button("Recent Activity", systemImage: "clock.arrow.circlepath", action: { model.onActivity?() })
+                Spacer()
+                Button("Update", systemImage: "arrow.down.circle", action: { model.onCheckUpdate?() })
                 Spacer()
                 Button("Quit", systemImage: "power", action: { model.onQuit?() })
                     .foregroundStyle(.secondary)

@@ -20,6 +20,12 @@ rm -rf /Applications/RunGuard.app
 /usr/bin/xattr -dr com.apple.quarantine /Applications/RunGuard.app 2>/dev/null || true
 
 echo "Installing helper (asks for your password once)..."
-/bin/bash /Applications/RunGuard.app/Contents/Resources/install-helper.sh /Applications/RunGuard.app
+helper="/Applications/RunGuard.app/Contents/Resources/install-helper.sh"
+if (: </dev/tty) 2>/dev/null; then
+  /bin/bash "$helper" /Applications/RunGuard.app
+else
+  # no terminal (launched from the app's Update button): use the macOS password dialog
+  /usr/bin/osascript -e "do shell script \"/bin/bash $helper /Applications/RunGuard.app\" with administrator privileges"
+fi
 open /Applications/RunGuard.app
 echo "RunGuard installed in /Applications"

@@ -39,6 +39,8 @@ curl -fsSL https://raw.githubusercontent.com/Thitiwut-Invitrace001/RunGuard/main
 
 สคริปต์จะโหลด DMG จาก GitHub Release ล่าสุด ติดตั้งลง `/Applications` และติดตั้ง helper (ขอรหัสผู้ดูแลหนึ่งครั้ง)
 
+อัปเดตภายหลัง: กดปุ่ม **Update** ในเมนูแอป (ตั้งแต่ v0.3.0) หรือรันคำสั่งติดตั้งข้างบนซ้ำ
+
 ## สร้างแอป
 
 ติดตั้งแอปลง `/Applications` สร้าง DMG และติดตั้ง helper ด้วยคำสั่งเดียว:
