@@ -407,7 +407,7 @@ private struct RunGuardPopover: View {
             HStack {
                 Button("Recent Activity", systemImage: "clock.arrow.circlepath", action: { model.onActivity?() })
                 Spacer()
-                Button("Update", systemImage: "arrow.down.circle", action: { model.onCheckUpdate?() })
+                Button("Check Update", systemImage: "arrow.triangle.2.circlepath", action: { model.onCheckUpdate?() })
                 Spacer()
                 Button("Quit", systemImage: "power", action: { model.onQuit?() })
                     .foregroundStyle(.secondary)
