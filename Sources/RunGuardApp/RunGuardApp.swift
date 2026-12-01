@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private let menuModel = RunGuardMenuModel()
     private var pollTimer: Timer?
+    private var napGuard: NSObjectProtocol?
     private var expiryTimer: Timer?
     private var awakeRequested = false
     private var autoMode = false
@@ -72,6 +73,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             closedLidEnabled = false
             UserDefaults.standard.set(false, forKey: "closedLidEnabled")
             addLog("Closed-Lid helper restored normal sleep")
+        }
+        // Without this, App Nap throttles the heartbeat timer while the lid is closed and the helper restores sleep.
+        if closedLidEnabled, napGuard == nil {
+            napGuard = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Closed-Lid heartbeat")
+        } else if !closedLidEnabled, let guardToken = napGuard {
+            ProcessInfo.processInfo.endActivity(guardToken)
+            napGuard = nil
         }
         power = PowerStatus.read()
         let workloads = autoMode || watchdogEnabled ? WorkloadMonitor.running() : []

@@ -12,6 +12,8 @@ private enum RunGuardHelper {
     private static let statePath = "/var/db/com.runguard.closedlid.state"
     private static let heartbeatTimeout: TimeInterval = 30
     private static var allowedUID: UInt32 = 0
+    // Uptime clock does not advance during system sleep, so a sleep/wake cycle cannot expire the heartbeat.
+    private static var lastBeat = DispatchTime.now().uptimeNanoseconds
 
     static func main() {
         guard getuid() == 0,
@@ -106,6 +108,7 @@ private enum RunGuardHelper {
         )
         guard state.uid == allowedUID else { return false }
         state.lastHeartbeat = Date()
+        lastBeat = DispatchTime.now().uptimeNanoseconds
         guard writeState(state), setSleepDisabled(1) else {
             removeState()
             return false
@@ -123,12 +126,13 @@ private enum RunGuardHelper {
     private static func heartbeat() -> Bool {
         guard var state = readState(), state.uid == allowedUID else { return false }
         state.lastHeartbeat = Date()
+        lastBeat = DispatchTime.now().uptimeNanoseconds
         return writeState(state)
     }
 
     private static func restoreIfHeartbeatExpired() {
         guard let state = readState(),
-              Date().timeIntervalSince(state.lastHeartbeat) > heartbeatTimeout else { return }
+              Double(DispatchTime.now().uptimeNanoseconds - lastBeat) / 1e9 > heartbeatTimeout else { return }
         if setSleepDisabled(state.previousSleepDisabled) { removeState() }
     }
 
