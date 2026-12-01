@@ -1,4 +1,5 @@
 import AppKit
+import IOKit
 import Foundation
 import RunGuardCore
 import SwiftUI
@@ -12,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let menuModel = RunGuardMenuModel()
     private var pollTimer: Timer?
     private var napGuard: NSObjectProtocol?
+    private var lidWasClosed = false
     private var expiryTimer: Timer?
     private var awakeRequested = false
     private var autoMode = false
@@ -58,6 +60,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pollTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
+        for name in [NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refresh() }
+            }
+        }
         refresh()
     }
 
@@ -74,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(false, forKey: "closedLidEnabled")
             addLog("Closed-Lid helper restored normal sleep")
         }
+        endClosedLidIfLidReopened()
         // Without this, App Nap throttles the heartbeat timer while the lid is closed and the helper restores sleep.
         if closedLidEnabled, napGuard == nil {
             napGuard = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Closed-Lid heartbeat")
@@ -214,6 +222,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             addLog("Closed-Lid mode enabled")
             refresh()
         }
+    }
+
+    private func isLidClosed() -> Bool {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        defer { IOObjectRelease(service) }
+        let value = IORegistryEntryCreateCFProperty(service, "AppleClamshellState" as CFString, nil, 0)?.takeRetainedValue()
+        return value as? Bool ?? false
+    }
+
+    // Closed-Lid mode lasts for one close: when the lid opens again it turns off so the toggle shows it must be re-enabled.
+    private func endClosedLidIfLidReopened() {
+        let closed = isLidClosed()
+        defer { lidWasClosed = closed }
+        guard closedLidEnabled, lidWasClosed, !closed else { return }
+        disableClosedLid(refreshUI: false)
+        addLog("Lid reopened; Closed-Lid mode turned off. Turn it on again before closing the lid.")
     }
 
     private func reasonForClosedLid() -> String? {
@@ -364,7 +388,7 @@ private struct RunGuardPopover: View {
                 settingRow("Keep Awake", detail: "Prevent idle sleep", symbol: "moon.zzz.fill", isOn: model.keepAwake, action: model.onAwake)
                 settingRow("Auto Mode", detail: "Keep active work awake", symbol: "sparkles", isOn: model.autoMode, action: model.onAutoMode)
                 settingRow("Only When Charging", detail: "Pause on battery", symbol: "powerplug.fill", isOn: model.chargingOnly, action: model.onChargingOnly)
-                settingRow("Closed-Lid Mode", detail: "One-time helper setup", symbol: "laptopcomputer", isOn: model.closedLid, action: model.onClosedLid, badge: "ADMIN")
+                settingRow("Closed-Lid Mode", detail: "Runs with lid closed · off on reopen", symbol: "laptopcomputer", isOn: model.closedLid, action: model.onClosedLid, badge: "ADMIN")
                 settingRow("Watchdog", detail: "Alert on idle processes", symbol: "waveform.path", isOn: model.watchdog, action: model.onWatchdog)
             }
 
