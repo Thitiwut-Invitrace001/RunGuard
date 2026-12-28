@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentSize = NSSize(width: 330, height: 460)
         popover.contentViewController = NSHostingController(rootView: RunGuardPopover(model: menuModel))
         menuModel.onAwake = { [weak self] in self?.toggleAwake() }
+        menuModel.onLock = { [weak self] in self?.lockAndKeepRunning() }
         menuModel.onAutoMode = { [weak self] in self?.toggleAutoMode() }
         menuModel.onChargingOnly = { [weak self] in self?.toggleChargingOnly() }
         menuModel.onClosedLid = { [weak self] in self?.toggleClosedLid() }
@@ -172,6 +173,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         awakeRequested.toggle()
         if !awakeRequested { cancelTimer() }
         refresh()
+    }
+
+    private func lockAndKeepRunning() {
+        popover.performClose(nil)
+        let wasRequested = awakeRequested
+        awakeRequested = true
+        refresh()
+        guard assertion.isActive else {
+            let reason = pauseReason ?? "Keep Awake could not start"
+            awakeRequested = wasRequested
+            refresh()
+            showLockAlert("Screen Not Locked", "Your Mac could sleep and stop your work: \(reason).")
+            return
+        }
+        guard ScreenLock.lock() else {
+            addLog("Screen lock failed")
+            showLockAlert("Could Not Lock the Screen", "Keep Awake is on. Press Control-Command-Q to lock the screen yourself.")
+            return
+        }
+        addLog("Screen locked; work keeps running")
+    }
+
+    private func showLockAlert(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
     }
 
     @objc private func toggleAutoMode() {
@@ -364,6 +393,7 @@ private final class RunGuardMenuModel: ObservableObject {
     @Published var batteryTemperature: Double?
 
     var onAwake: (() -> Void)?
+    var onLock: (() -> Void)?
     var onAutoMode: (() -> Void)?
     var onChargingOnly: (() -> Void)?
     var onClosedLid: (() -> Void)?
@@ -391,6 +421,14 @@ private struct RunGuardPopover: View {
                 settingRow("Closed-Lid Mode", detail: "Runs with lid closed · off on reopen", symbol: "laptopcomputer", isOn: model.closedLid, action: model.onClosedLid, badge: "ADMIN")
                 settingRow("Watchdog", detail: "Alert on idle processes", symbol: "waveform.path", isOn: model.watchdog, action: model.onWatchdog)
             }
+
+            Button { model.onLock?() } label: {
+                Label("Lock & Keep Running", systemImage: "lock.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+            .help("Lock the screen while work keeps running. Keep the lid open.")
 
             VStack(spacing: 8) {
                 Button { withAnimation(.easeInOut(duration: 0.18)) { showingTimers.toggle() } } label: {
@@ -513,6 +551,16 @@ private struct RunGuardPopover: View {
             .padding(.vertical, 7)
             .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
             .buttonStyle(.plain)
+    }
+}
+
+private enum ScreenLock {
+    // Private macOS API: there is no public call that always locks. Returns false if Apple removes it.
+    static func lock() -> Bool {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_NOW),
+              let symbol = dlsym(handle, "SACLockScreenImmediate") else { return false }
+        typealias LockFunction = @convention(c) () -> Int32
+        return unsafeBitCast(symbol, to: LockFunction.self)() == 0
     }
 }
 
